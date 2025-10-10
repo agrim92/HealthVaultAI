@@ -10,6 +10,17 @@ The platform combines client-side encryption with wallet-based authentication to
 
 Preferred communication style: Simple, everyday language.
 
+## Recent Changes
+
+**October 10, 2025 - Phantom Wallet Integration**
+- Implemented direct Phantom wallet integration using window.phantom.solana API
+- Created PhantomWalletProvider context for centralized wallet state management
+- Replaced Solana wallet adapter with simpler direct Phantom integration
+- Added session restoration (checks phantom.isConnected on mount)
+- Implemented account change event listeners
+- Fixed navigation flow to await wallet connection before redirecting
+- Successfully tested end-to-end wallet connection, navigation, and disconnect flow
+
 ## System Architecture
 
 ### Frontend Architecture
@@ -21,7 +32,7 @@ Preferred communication style: Simple, everyday language.
 **State Management**: 
 - TanStack Query (React Query) for server state management and API data fetching
 - Local React state for UI interactions
-- Custom wallet service for blockchain connection state
+- PhantomWalletProvider context for shared Phantom wallet state across the application
 
 **Routing**: Wouter for lightweight client-side routing
 
@@ -66,10 +77,13 @@ Preferred communication style: Simple, everyday language.
 
 ### Authentication and Authorization
 
-**Wallet-Based Authentication**: Solana wallet addresses serve as user identifiers
-- Mock wallet service (`client/src/lib/wallet.ts`) for development
-- Wallet address passed via custom `x-wallet-address` header
-- No traditional password authentication required
+**Wallet-Based Authentication**: Phantom wallet (Solana) integration for user authentication
+- Direct integration with window.phantom.solana API
+- PhantomWalletProvider (`client/src/components/PhantomWalletProvider.tsx`) manages wallet state globally
+- Checks for existing connection on mount (phantom.isConnected) to restore sessions
+- Listens for accountChanged events to handle wallet switches
+- Wallet address passed via custom `x-wallet-address` header to API endpoints
+- No traditional password or email authentication required
 
 **Access Control**: Object-level ACL policies enforce:
 - Owner permissions for all uploaded records
