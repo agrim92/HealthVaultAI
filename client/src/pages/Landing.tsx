@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { LandingHero } from "@/components/LandingHero";
 import { FeatureGrid } from "@/components/FeatureGrid";
 import { HowItWorks } from "@/components/HowItWorks";
@@ -7,18 +7,26 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Shield } from "lucide-react";
 import { useLocation } from "wouter";
+import { walletService } from "@/lib/wallet";
 
 export default function Landing() {
   const [, setLocation] = useLocation();
-  const [connected, setConnected] = useState(false);
-  const [address] = useState("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
+  const [connected, setConnected] = useState(!!walletService.address);
+  const [address, setAddress] = useState(walletService.address || "");
+
+  useEffect(() => {
+    const unsubscribe = walletService.subscribe(() => {
+      setConnected(!!walletService.address);
+      setAddress(walletService.address || "");
+    });
+    return () => unsubscribe();
+  }, []);
 
   const handleGetStarted = () => {
     if (connected) {
       setLocation("/dashboard");
     } else {
-      // In a real app, this would trigger wallet connection
-      setConnected(true);
+      walletService.connect();
       setTimeout(() => setLocation("/dashboard"), 500);
     }
   };
@@ -37,8 +45,8 @@ export default function Landing() {
               <WalletButton
                 connected={connected}
                 address={connected ? address : undefined}
-                onConnect={() => setConnected(true)}
-                onDisconnect={() => setConnected(false)}
+                onConnect={() => walletService.connect()}
+                onDisconnect={() => walletService.disconnect()}
               />
             </div>
           </div>

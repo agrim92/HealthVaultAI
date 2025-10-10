@@ -16,6 +16,7 @@ export const healthRecords = pgTable("health_records", {
   fileType: text("file_type").notNull(),
   encryptedFileUrl: text("encrypted_file_url").notNull(),
   encryptionKey: text("encryption_key").notNull(),
+  encryptionIV: text("encryption_iv").notNull(),
   uploadedAt: timestamp("uploaded_at").notNull().defaultNow(),
   category: text("category"),
   tags: text("tags").array(),

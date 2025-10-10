@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { StatsCard } from "@/components/StatsCard";
 import { HealthRecordCard } from "@/components/HealthRecordCard";
@@ -15,53 +16,180 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-
-// TODO: Remove mock data
-const mockRecords = [
-  {
-    id: "1",
-    fileName: "Blood Test Results - January 2025.pdf",
-    fileType: "pdf",
-    uploadedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 3),
-    category: "Lab Results",
-  },
-  {
-    id: "2",
-    fileName: "MRI Scan - Knee.dcm",
-    fileType: "dcm",
-    uploadedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 7),
-    category: "Imaging",
-  },
-  {
-    id: "3",
-    fileName: "Vaccination Records.json",
-    fileType: "json",
-    uploadedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 14),
-    category: "Immunization",
-  },
-];
+import { useToast } from "@/hooks/use-toast";
+import { walletService } from "@/lib/wallet";
+import {
+  getHealthRecords,
+  getUploadURL,
+  uploadFileToStorage,
+  saveRecordMetadata,
+  deleteHealthRecord as deleteRecordApi,
+  shareHealthRecord,
+  generateEncryptionKey,
+  encryptFile,
+} from "@/lib/healthRecords";
+import { queryClient } from "@/lib/queryClient";
 
 export default function Dashboard() {
   const [, setLocation] = useLocation();
-  const [connected, setConnected] = useState(true);
-  const [address] = useState("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
+  const { toast } = useToast();
+  const [connected, setConnected] = useState(!!walletService.address);
+  const [address, setAddress] = useState(walletService.address || "");
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const [selectedRecord, setSelectedRecord] = useState<string>("");
+  const [selectedRecord, setSelectedRecord] = useState<{ id: string; name: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+
+  // Subscribe to wallet changes
+  useState(() => {
+    const unsubscribe = walletService.subscribe(() => {
+      setConnected(!!walletService.address);
+      setAddress(walletService.address || "");
+    });
+    return unsubscribe;
+  });
 
   const handleDisconnect = () => {
-    setConnected(false);
+    walletService.disconnect();
     setLocation("/");
   };
 
-  const handleShare = (recordId: string) => {
-    const record = mockRecords.find((r) => r.id === recordId);
-    if (record) {
-      setSelectedRecord(record.fileName);
-      setShareDialogOpen(true);
+  // Fetch health records
+  const { data: records = [], isLoading } = useQuery({
+    queryKey: ["/api/health-records"],
+    queryFn: async () => {
+      if (!walletService.address) return [];
+      return await getHealthRecords(walletService.address);
+    },
+    enabled: !!walletService.address,
+  });
+
+  // Upload mutation
+  const handleFileSelect = async (file: File) => {
+    if (!walletService.address) {
+      toast({
+        title: "Wallet not connected",
+        description: "Please connect your wallet first",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      setUploading(true);
+      setUploadProgress(20);
+
+      // Generate encryption key and encrypt file
+      const encryptionKey = await generateEncryptionKey();
+      const { encryptedData, keyString, ivString } = await encryptFile(file, encryptionKey);
+      setUploadProgress(40);
+
+      // Get presigned URL
+      const uploadURL = await getUploadURL(walletService.address);
+      setUploadProgress(60);
+
+      // Upload encrypted file
+      const encryptedBlob = new Blob([encryptedData], { type: file.type });
+      const encryptedFile = new File([encryptedBlob], file.name, { type: file.type });
+      await uploadFileToStorage(encryptedFile, uploadURL);
+      setUploadProgress(80);
+
+      // Save metadata
+      await saveRecordMetadata({
+        walletAddress: walletService.address,
+        fileName: file.name,
+        fileType: file.type,
+        encryptedFileUrl: uploadURL.split("?")[0], // Remove query params
+        encryptionKey: keyString,
+        encryptionIV: ivString,
+        category: "General",
+      }, walletService.address);
+
+      setUploadProgress(100);
+
+      toast({
+        title: "Success",
+        description: "Health record uploaded and encrypted successfully",
+      });
+
+      // Refresh records
+      queryClient.invalidateQueries({ queryKey: ["/api/health-records"] });
+      
+      setTimeout(() => {
+        setShowUploadDialog(false);
+        setUploading(false);
+        setUploadProgress(0);
+      }, 500);
+    } catch (error) {
+      console.error("Upload error:", error);
+      toast({
+        title: "Upload failed",
+        description: error instanceof Error ? error.message : "Failed to upload file",
+        variant: "destructive",
+      });
+      setUploading(false);
+      setUploadProgress(0);
     }
   };
+
+  const handleDelete = async (id: string) => {
+    if (!walletService.address) return;
+
+    try {
+      await deleteRecordApi(id, walletService.address);
+      toast({
+        title: "Success",
+        description: "Record deleted successfully",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/health-records"] });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to delete record",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleShare = (recordId: string, recordName: string) => {
+    setSelectedRecord({ id: recordId, name: recordName });
+    setShareDialogOpen(true);
+  };
+
+  const handleShareConfirm = async (recipientAddress: string, expiryDate?: Date) => {
+    if (!walletService.address || !selectedRecord) return;
+
+    try {
+      await shareHealthRecord(
+        selectedRecord.id,
+        {
+          sharedWith: recipientAddress,
+          expiresAt: expiryDate?.toISOString(),
+        },
+        walletService.address
+      );
+
+      toast({
+        title: "Success",
+        description: `Record shared with ${recipientAddress}`,
+      });
+
+      setShareDialogOpen(false);
+      setSelectedRecord(null);
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to share record",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const filteredRecords = records.filter((record) =>
+    record.fileName.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
     <div className="min-h-screen">
@@ -77,7 +205,7 @@ export default function Dashboard() {
               <WalletButton
                 connected={connected}
                 address={connected ? address : undefined}
-                onConnect={() => setConnected(true)}
+                onConnect={() => walletService.connect()}
                 onDisconnect={handleDisconnect}
               />
             </div>
@@ -96,24 +224,24 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <StatsCard
             title="Total Records"
-            value={mockRecords.length}
+            value={records.length}
             icon={Files}
             description="Encrypted files"
           />
           <StatsCard
             title="Shared Items"
-            value="7"
+            value="0"
             icon={Share2}
           />
           <StatsCard
             title="Shared With"
-            value="3"
+            value="0"
             icon={Users}
             description="Healthcare providers"
           />
           <StatsCard
             title="Storage Used"
-            value="156 MB"
+            value="0 MB"
             icon={HardDrive}
             description="of 10 GB"
           />
@@ -143,21 +271,61 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="space-y-4">
-          {mockRecords
-            .filter((record) =>
-              record.fileName.toLowerCase().includes(searchQuery.toLowerCase())
-            )
-            .map((record) => (
+        {isLoading ? (
+          <div className="text-center py-12">
+            <p className="text-muted-foreground">Loading records...</p>
+          </div>
+        ) : filteredRecords.length === 0 ? (
+          <div className="text-center py-12">
+            <Files className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+            <p className="text-muted-foreground">
+              {searchQuery ? "No records found" : "No health records yet. Upload your first record to get started."}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {filteredRecords.map((record) => (
               <HealthRecordCard
                 key={record.id}
                 {...record}
-                onDownload={() => console.log("Download", record.id)}
-                onShare={() => handleShare(record.id)}
-                onDelete={() => console.log("Delete", record.id)}
+                uploadedAt={new Date(record.uploadedAt)}
+                category={record.category || undefined}
+                onDownload={async () => {
+                  try {
+                    const response = await fetch(`/objects/${record.encryptedFileUrl.split('/').pop()}`, {
+                      headers: {
+                        "x-wallet-address": walletService.address || "",
+                      },
+                      credentials: "include",
+                    });
+                    
+                    if (!response.ok) {
+                      throw new Error("Failed to download file");
+                    }
+                    
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = record.fileName;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                  } catch (error) {
+                    toast({
+                      title: "Download failed",
+                      description: "Failed to download the file",
+                      variant: "destructive",
+                    });
+                  }
+                }}
+                onShare={() => handleShare(record.id, record.fileName)}
+                onDelete={() => handleDelete(record.id)}
               />
             ))}
-        </div>
+          </div>
+        )}
       </main>
 
       <Dialog open={showUploadDialog} onOpenChange={setShowUploadDialog}>
@@ -166,10 +334,9 @@ export default function Dashboard() {
             <DialogTitle>Upload Health Record</DialogTitle>
           </DialogHeader>
           <FileUploadZone
-            onFileSelect={(file) => {
-              console.log("File selected:", file.name);
-              setTimeout(() => setShowUploadDialog(false), 2000);
-            }}
+            onFileSelect={handleFileSelect}
+            uploading={uploading}
+            progress={uploadProgress}
           />
         </DialogContent>
       </Dialog>
@@ -177,7 +344,8 @@ export default function Dashboard() {
       <ShareDialog
         open={shareDialogOpen}
         onOpenChange={setShareDialogOpen}
-        recordName={selectedRecord}
+        recordName={selectedRecord?.name || ""}
+        onShare={handleShareConfirm}
       />
     </div>
   );
