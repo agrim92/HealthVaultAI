@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { StatsCard } from "@/components/StatsCard";
@@ -8,7 +8,7 @@ import { ShareDialog } from "@/components/ShareDialog";
 import { WalletButton } from "@/components/WalletButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
-import { Shield, Files, Share2, Users, HardDrive, Plus, Search, Filter } from "lucide-react";
+import { Shield, Files, Share2, Users, HardDrive, Plus, Search, Filter, Upload } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -16,6 +16,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { walletService } from "@/lib/wallet";
 import {
@@ -41,15 +48,22 @@ export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [recordName, setRecordName] = useState("");
+  const [recordCategory, setRecordCategory] = useState<string>("");
 
   // Subscribe to wallet changes
-  useState(() => {
+  useEffect(() => {
+    // Initial state
+    setConnected(!!walletService.address);
+    setAddress(walletService.address || "");
+    
     const unsubscribe = walletService.subscribe(() => {
       setConnected(!!walletService.address);
       setAddress(walletService.address || "");
     });
     return unsubscribe;
-  });
+  }, []);
 
   const handleDisconnect = () => {
     walletService.disconnect();
@@ -66,12 +80,38 @@ export default function Dashboard() {
     enabled: !!walletService.address,
   });
 
-  // Upload mutation
-  const handleFileSelect = async (file: File) => {
+  // Handle file selection (step 1)
+  const handleFileSelect = (file: File) => {
+    setSelectedFile(file);
+    setRecordName(file.name.replace(/\.[^/.]+$/, "")); // Remove extension for default name
+  };
+
+  // Handle upload with metadata (step 2)
+  const handleUpload = async () => {
+    console.log("Upload clicked", { selectedFile, address: walletService.address, recordName });
+    
+    if (!selectedFile) {
+      toast({
+        title: "No file selected",
+        description: "Please select a file first",
+        variant: "destructive",
+      });
+      return;
+    }
+
     if (!walletService.address) {
       toast({
         title: "Wallet not connected",
         description: "Please connect your wallet first",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (!recordName.trim()) {
+      toast({
+        title: "Missing information",
+        description: "Please enter a record name",
         variant: "destructive",
       });
       return;
@@ -83,7 +123,7 @@ export default function Dashboard() {
 
       // Generate encryption key and encrypt file
       const encryptionKey = await generateEncryptionKey();
-      const { encryptedData, keyString, ivString } = await encryptFile(file, encryptionKey);
+      const { encryptedData, keyString, ivString } = await encryptFile(selectedFile, encryptionKey);
       setUploadProgress(40);
 
       // Get presigned URL
@@ -91,20 +131,20 @@ export default function Dashboard() {
       setUploadProgress(60);
 
       // Upload encrypted file
-      const encryptedBlob = new Blob([encryptedData], { type: file.type });
-      const encryptedFile = new File([encryptedBlob], file.name, { type: file.type });
+      const encryptedBlob = new Blob([encryptedData], { type: selectedFile.type });
+      const encryptedFile = new File([encryptedBlob], selectedFile.name, { type: selectedFile.type });
       await uploadFileToStorage(encryptedFile, uploadURL);
       setUploadProgress(80);
 
       // Save metadata
       await saveRecordMetadata({
         walletAddress: walletService.address,
-        fileName: file.name,
-        fileType: file.type,
+        fileName: recordName,
+        fileType: selectedFile.type,
         encryptedFileUrl: uploadURL.split("?")[0], // Remove query params
         encryptionKey: keyString,
         encryptionIV: ivString,
-        category: "General",
+        category: recordCategory || null,
       }, walletService.address);
 
       setUploadProgress(100);
@@ -121,6 +161,9 @@ export default function Dashboard() {
         setShowUploadDialog(false);
         setUploading(false);
         setUploadProgress(0);
+        setSelectedFile(null);
+        setRecordName("");
+        setRecordCategory("");
       }, 500);
     } catch (error) {
       console.error("Upload error:", error);
@@ -292,7 +335,8 @@ export default function Dashboard() {
                 category={record.category || undefined}
                 onDownload={async () => {
                   try {
-                    const response = await fetch(`/objects/${record.encryptedFileUrl.split('/').pop()}`, {
+                    // encryptedFileUrl is already the correct path (e.g., /objects/uploads/id)
+                    const response = await fetch(record.encryptedFileUrl, {
                       headers: {
                         "x-wallet-address": walletService.address || "",
                       },
@@ -300,7 +344,7 @@ export default function Dashboard() {
                     });
                     
                     if (!response.ok) {
-                      throw new Error("Failed to download file");
+                      throw new Error(`Failed to download file: ${response.status}`);
                     }
                     
                     const blob = await response.blob();
@@ -313,9 +357,10 @@ export default function Dashboard() {
                     document.body.removeChild(a);
                     URL.revokeObjectURL(url);
                   } catch (error) {
+                    console.error("Download error:", error);
                     toast({
                       title: "Download failed",
-                      description: "Failed to download the file",
+                      description: error instanceof Error ? error.message : "Failed to download the file",
                       variant: "destructive",
                     });
                   }
@@ -328,16 +373,73 @@ export default function Dashboard() {
         )}
       </main>
 
-      <Dialog open={showUploadDialog} onOpenChange={setShowUploadDialog}>
+      <Dialog open={showUploadDialog} onOpenChange={(open) => {
+        setShowUploadDialog(open);
+        if (!open) {
+          setSelectedFile(null);
+          setRecordName("");
+          setRecordCategory("");
+          setUploading(false);
+          setUploadProgress(0);
+        }
+      }}>
         <DialogContent className="max-w-2xl" data-testid="dialog-upload">
           <DialogHeader>
             <DialogTitle>Upload Health Record</DialogTitle>
           </DialogHeader>
-          <FileUploadZone
-            onFileSelect={handleFileSelect}
-            uploading={uploading}
-            progress={uploadProgress}
-          />
+          <div className="space-y-4">
+            <FileUploadZone
+              onFileSelect={handleFileSelect}
+              uploading={uploading}
+              progress={uploadProgress}
+            />
+            
+            {selectedFile && !uploading && (
+              <>
+                <div className="space-y-2">
+                  <label htmlFor="record-name" className="text-sm font-medium">
+                    Record Name
+                  </label>
+                  <input
+                    id="record-name"
+                    type="text"
+                    className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    placeholder="e.g., Blood Test Results"
+                    value={recordName}
+                    onChange={(e) => setRecordName(e.target.value)}
+                    data-testid="input-record-name"
+                  />
+                </div>
+                
+                <div className="space-y-2">
+                  <label htmlFor="record-category" className="text-sm font-medium">
+                    Category (Optional)
+                  </label>
+                  <Select value={recordCategory} onValueChange={setRecordCategory}>
+                    <SelectTrigger data-testid="select-category">
+                      <SelectValue placeholder="Select a category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Lab Results">Lab Results</SelectItem>
+                      <SelectItem value="Imaging">Imaging</SelectItem>
+                      <SelectItem value="Prescription">Prescription</SelectItem>
+                      <SelectItem value="Vaccination">Vaccination</SelectItem>
+                      <SelectItem value="General">General</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                
+                <Button 
+                  onClick={handleUpload}
+                  className="w-full"
+                  data-testid="button-upload-submit"
+                >
+                  <Upload className="h-4 w-4 mr-2" />
+                  Upload Record
+                </Button>
+              </>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 

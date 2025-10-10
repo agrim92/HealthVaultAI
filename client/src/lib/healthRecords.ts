@@ -31,7 +31,7 @@ export async function getUploadURL(walletAddress: string): Promise<string> {
     }
   );
   const data = await response.json();
-  return data.uploadURL;
+  return data.uploadUrl;
 }
 
 export async function uploadFileToStorage(file: File, uploadURL: string): Promise<void> {
