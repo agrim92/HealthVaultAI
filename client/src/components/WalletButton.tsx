@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Wallet, Power } from "lucide-react";
+import { Wallet, Power, ExternalLink } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -23,15 +23,23 @@ export function WalletButton({
   address,
 }: WalletButtonProps) {
   const [showDialog, setShowDialog] = useState(false);
+  const [phantomInstalled, setPhantomInstalled] = useState(false);
+
+  useEffect(() => {
+    // Check if Phantom is installed
+    const isPhantomInstalled = typeof window !== 'undefined' && 
+      (window as any).phantom?.solana?.isPhantom;
+    setPhantomInstalled(isPhantomInstalled);
+  }, []);
 
   const handleConnect = () => {
-    setShowDialog(true);
-  };
-
-  const handleWalletSelect = (walletName: string) => {
-    console.log(`Connecting to ${walletName}`);
-    setShowDialog(false);
-    onConnect?.();
+    if (phantomInstalled) {
+      // Directly connect to Phantom
+      onConnect?.();
+    } else {
+      // Show dialog with download link
+      setShowDialog(true);
+    }
   };
 
   const truncateAddress = (addr: string) => {
@@ -55,46 +63,39 @@ export function WalletButton({
   return (
     <>
       <Button onClick={handleConnect} data-testid="button-wallet-connect">
-        <Wallet className="h-4 w-4 mr-2" />
-        Connect Wallet
+        <div className="h-4 w-4 bg-gradient-to-br from-purple-500 to-blue-500 rounded mr-2" />
+        Connect Phantom
       </Button>
 
       <Dialog open={showDialog} onOpenChange={setShowDialog}>
-        <DialogContent data-testid="dialog-wallet-select">
+        <DialogContent data-testid="dialog-phantom-install">
           <DialogHeader>
-            <DialogTitle>Connect Wallet</DialogTitle>
+            <DialogTitle>Install Phantom Wallet</DialogTitle>
             <DialogDescription>
-              Choose your Solana wallet to securely access your health vault
+              Phantom wallet is required to access your health vault
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 mt-4">
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => handleWalletSelect("Phantom")}
-              data-testid="button-wallet-phantom"
+          <div className="space-y-4 mt-4">
+            <div className="flex items-center gap-3 p-4 border border-border rounded-lg">
+              <div className="h-12 w-12 bg-gradient-to-br from-purple-500 to-blue-500 rounded-lg flex-shrink-0" />
+              <div className="flex-1">
+                <h3 className="font-semibold">Phantom Wallet</h3>
+                <p className="text-sm text-muted-foreground">
+                  The trusted Solana wallet for secure transactions
+                </p>
+              </div>
+            </div>
+            <Button 
+              className="w-full" 
+              onClick={() => window.open('https://phantom.app/download', '_blank')}
+              data-testid="button-download-phantom"
             >
-              <div className="h-8 w-8 bg-gradient-to-br from-purple-500 to-blue-500 rounded-lg mr-3" />
-              Phantom
+              <ExternalLink className="h-4 w-4 mr-2" />
+              Download Phantom Wallet
             </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => handleWalletSelect("Solflare")}
-              data-testid="button-wallet-solflare"
-            >
-              <div className="h-8 w-8 bg-gradient-to-br from-orange-500 to-yellow-500 rounded-lg mr-3" />
-              Solflare
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => handleWalletSelect("Backpack")}
-              data-testid="button-wallet-backpack"
-            >
-              <div className="h-8 w-8 bg-gradient-to-br from-red-500 to-pink-500 rounded-lg mr-3" />
-              Backpack
-            </Button>
+            <p className="text-xs text-center text-muted-foreground">
+              After installing, refresh this page to connect
+            </p>
           </div>
         </DialogContent>
       </Dialog>

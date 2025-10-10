@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { useSolanaWallet } from "@/lib/wallet";
+import { usePhantomWallet } from "@/lib/phantomWallet";
 import {
   getHealthRecords,
   getUploadURL,
@@ -40,7 +40,7 @@ import { queryClient } from "@/lib/queryClient";
 export default function Dashboard() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const { connected, address, disconnect, connect } = useSolanaWallet();
+  const { connected, address, disconnect, connect } = usePhantomWallet();
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<{ id: string; name: string } | null>(null);

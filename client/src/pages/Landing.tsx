@@ -6,11 +6,11 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Shield } from "lucide-react";
 import { useLocation } from "wouter";
-import { useSolanaWallet } from "@/lib/wallet";
+import { usePhantomWallet } from "@/lib/phantomWallet";
 
 export default function Landing() {
   const [, setLocation] = useLocation();
-  const { connected, address, connect, disconnect } = useSolanaWallet();
+  const { connected, address, connect, disconnect } = usePhantomWallet();
 
   const handleGetStarted = () => {
     if (connected) {
