@@ -1,4 +1,3 @@
-import { useState, useEffect } from "react";
 import { LandingHero } from "@/components/LandingHero";
 import { FeatureGrid } from "@/components/FeatureGrid";
 import { HowItWorks } from "@/components/HowItWorks";
@@ -7,26 +6,17 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Shield } from "lucide-react";
 import { useLocation } from "wouter";
-import { walletService } from "@/lib/wallet";
+import { useSolanaWallet } from "@/lib/wallet";
 
 export default function Landing() {
   const [, setLocation] = useLocation();
-  const [connected, setConnected] = useState(!!walletService.address);
-  const [address, setAddress] = useState(walletService.address || "");
-
-  useEffect(() => {
-    const unsubscribe = walletService.subscribe(() => {
-      setConnected(!!walletService.address);
-      setAddress(walletService.address || "");
-    });
-    return () => unsubscribe();
-  }, []);
+  const { connected, address, connect, disconnect } = useSolanaWallet();
 
   const handleGetStarted = () => {
     if (connected) {
       setLocation("/dashboard");
     } else {
-      walletService.connect();
+      connect();
       setTimeout(() => setLocation("/dashboard"), 500);
     }
   };
@@ -44,9 +34,9 @@ export default function Landing() {
               <ThemeToggle />
               <WalletButton
                 connected={connected}
-                address={connected ? address : undefined}
-                onConnect={() => walletService.connect()}
-                onDisconnect={() => walletService.disconnect()}
+                address={address || undefined}
+                onConnect={connect}
+                onDisconnect={disconnect}
               />
             </div>
           </div>

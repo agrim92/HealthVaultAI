@@ -1,61 +1,35 @@
-// Mock wallet service - will be replaced with real Solana wallet integration
-class WalletService {
-  private _address: string | null = null;
-  private _connected: boolean = false;
-  private listeners: Set<() => void> = new Set();
+import { useWallet } from '@solana/wallet-adapter-react';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 
-  constructor() {
-    // Restore state from localStorage
-    const stored = localStorage.getItem('wallet_state');
-    if (stored) {
-      try {
-        const { address, connected } = JSON.parse(stored);
-        this._address = address;
-        this._connected = connected;
-      } catch (e) {
-        // Ignore parse errors
-      }
-    }
-  }
+// Custom hook that wraps Solana wallet adapter
+export function useSolanaWallet() {
+  const { publicKey, connected, disconnect, connecting } = useWallet();
+  const { setVisible } = useWalletModal();
 
-  get address() {
-    return this._address;
-  }
-
-  get connected() {
-    return this._connected;
-  }
-
-  subscribe(callback: () => void) {
-    this.listeners.add(callback);
-    return () => this.listeners.delete(callback);
-  }
-
-  private notify() {
-    this.listeners.forEach(callback => callback());
-  }
-
-  private persist() {
-    localStorage.setItem('wallet_state', JSON.stringify({
-      address: this._address,
-      connected: this._connected
-    }));
-  }
-
-  connect() {
-    // TODO: Replace with real Solana wallet connection
-    this._address = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
-    this._connected = true;
-    this.persist();
-    this.notify();
-  }
-
-  disconnect() {
-    this._address = null;
-    this._connected = false;
-    this.persist();
-    this.notify();
-  }
+  return {
+    address: publicKey?.toString() || null,
+    connected,
+    connecting,
+    connect: () => setVisible(true),
+    disconnect,
+  };
 }
 
-export const walletService = new WalletService();
+// For backward compatibility with existing code
+export const walletService = {
+  get address() {
+    // This won't work outside of React components
+    // Components should use useSolanaWallet() hook instead
+    return null;
+  },
+  get connected() {
+    return false;
+  },
+  connect: () => {
+    console.warn('Use useSolanaWallet() hook instead of walletService');
+  },
+  disconnect: () => {
+    console.warn('Use useSolanaWallet() hook instead of walletService');
+  },
+  subscribe: () => () => {},
+};

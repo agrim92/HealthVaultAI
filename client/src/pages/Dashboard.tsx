@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { StatsCard } from "@/components/StatsCard";
@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { walletService } from "@/lib/wallet";
+import { useSolanaWallet } from "@/lib/wallet";
 import {
   getHealthRecords,
   getUploadURL,
@@ -40,8 +40,7 @@ import { queryClient } from "@/lib/queryClient";
 export default function Dashboard() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const [connected, setConnected] = useState(!!walletService.address);
-  const [address, setAddress] = useState(walletService.address || "");
+  const { connected, address, disconnect, connect } = useSolanaWallet();
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<{ id: string; name: string } | null>(null);
@@ -52,21 +51,8 @@ export default function Dashboard() {
   const [recordName, setRecordName] = useState("");
   const [recordCategory, setRecordCategory] = useState<string>("");
 
-  // Subscribe to wallet changes
-  useEffect(() => {
-    // Initial state
-    setConnected(!!walletService.address);
-    setAddress(walletService.address || "");
-    
-    const unsubscribe = walletService.subscribe(() => {
-      setConnected(!!walletService.address);
-      setAddress(walletService.address || "");
-    });
-    return unsubscribe;
-  }, []);
-
   const handleDisconnect = () => {
-    walletService.disconnect();
+    disconnect();
     setLocation("/");
   };
 
@@ -74,10 +60,10 @@ export default function Dashboard() {
   const { data: records = [], isLoading } = useQuery({
     queryKey: ["/api/health-records"],
     queryFn: async () => {
-      if (!walletService.address) return [];
-      return await getHealthRecords(walletService.address);
+      if (!address) return [];
+      return await getHealthRecords(address);
     },
-    enabled: !!walletService.address,
+    enabled: !!address,
   });
 
   // Handle file selection (step 1)
@@ -88,7 +74,7 @@ export default function Dashboard() {
 
   // Handle upload with metadata (step 2)
   const handleUpload = async () => {
-    console.log("Upload clicked", { selectedFile, address: walletService.address, recordName });
+    console.log("Upload clicked", { selectedFile, address, recordName });
     
     if (!selectedFile) {
       toast({
@@ -99,7 +85,7 @@ export default function Dashboard() {
       return;
     }
 
-    if (!walletService.address) {
+    if (!address) {
       toast({
         title: "Wallet not connected",
         description: "Please connect your wallet first",
@@ -127,7 +113,7 @@ export default function Dashboard() {
       setUploadProgress(40);
 
       // Get presigned URL
-      const uploadURL = await getUploadURL(walletService.address);
+      const uploadURL = await getUploadURL(address);
       setUploadProgress(60);
 
       // Upload encrypted file
@@ -136,16 +122,16 @@ export default function Dashboard() {
       await uploadFileToStorage(encryptedFile, uploadURL);
       setUploadProgress(80);
 
-      // Save metadata
+      // Save metadata (address is guaranteed to be non-null by the check above)
       await saveRecordMetadata({
-        walletAddress: walletService.address,
+        walletAddress: address!,
         fileName: recordName,
         fileType: selectedFile.type,
         encryptedFileUrl: uploadURL.split("?")[0], // Remove query params
         encryptionKey: keyString,
         encryptionIV: ivString,
-        category: recordCategory || null,
-      }, walletService.address);
+        category: recordCategory || undefined,
+      }, address!);
 
       setUploadProgress(100);
 
@@ -178,10 +164,10 @@ export default function Dashboard() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!walletService.address) return;
+    if (!address) return;
 
     try {
-      await deleteRecordApi(id, walletService.address);
+      await deleteRecordApi(id, address);
       toast({
         title: "Success",
         description: "Record deleted successfully",
@@ -202,7 +188,7 @@ export default function Dashboard() {
   };
 
   const handleShareConfirm = async (recipientAddress: string, expiryDate?: Date) => {
-    if (!walletService.address || !selectedRecord) return;
+    if (!address || !selectedRecord) return;
 
     try {
       await shareHealthRecord(
@@ -211,7 +197,7 @@ export default function Dashboard() {
           sharedWith: recipientAddress,
           expiresAt: expiryDate?.toISOString(),
         },
-        walletService.address
+        address
       );
 
       toast({
@@ -247,8 +233,8 @@ export default function Dashboard() {
               <ThemeToggle />
               <WalletButton
                 connected={connected}
-                address={connected ? address : undefined}
-                onConnect={() => walletService.connect()}
+                address={address || undefined}
+                onConnect={connect}
                 onDisconnect={handleDisconnect}
               />
             </div>
@@ -338,7 +324,7 @@ export default function Dashboard() {
                     // encryptedFileUrl is already the correct path (e.g., /objects/uploads/id)
                     const response = await fetch(record.encryptedFileUrl, {
                       headers: {
-                        "x-wallet-address": walletService.address || "",
+                        "x-wallet-address": address || "",
                       },
                       credentials: "include",
                     });
