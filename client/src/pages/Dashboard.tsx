@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { usePhantomWallet } from "@/lib/phantomWallet";
+import { usePhantomWallet } from "@/components/PhantomWalletProvider";
 import {
   getHealthRecords,
   getUploadURL,

@@ -6,18 +6,22 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Shield } from "lucide-react";
 import { useLocation } from "wouter";
-import { usePhantomWallet } from "@/lib/phantomWallet";
+import { usePhantomWallet } from "@/components/PhantomWalletProvider";
 
 export default function Landing() {
   const [, setLocation] = useLocation();
   const { connected, address, connect, disconnect } = usePhantomWallet();
 
-  const handleGetStarted = () => {
+  const handleGetStarted = async () => {
     if (connected) {
       setLocation("/dashboard");
     } else {
-      connect();
-      setTimeout(() => setLocation("/dashboard"), 500);
+      try {
+        await connect();
+        setLocation("/dashboard");
+      } catch (error) {
+        console.error('Failed to connect wallet:', error);
+      }
     }
   };
 
